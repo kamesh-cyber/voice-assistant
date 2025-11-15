@@ -89,7 +89,8 @@ const VoiceAssistant = () => {
       const formData = new FormData();
       formData.append('file', audioBlob, 'recording.wav');
 
-      const sttResponse = await fetch('http://localhost:8000/transcribe', {
+      // Pass selected language to STT endpoint so backend can use appropriate model
+      const sttResponse = await fetch(`http://localhost:8000/transcribe?language=${selectedLanguage}`, {
         method: 'POST',
         body: formData,
       });
