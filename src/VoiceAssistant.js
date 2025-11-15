@@ -9,11 +9,18 @@ const VoiceAssistant = () => {
   const [response, setResponse] = useState('');
   const [selectedLanguage, setSelectedLanguage] = useState('en');
   const [conversationHistory, setConversationHistory] = useState([]);
+  const [currentAudioUrl, setCurrentAudioUrl] = useState(null);
   
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const audioPlayerRef = useRef(null);
   const sessionId = useRef(`session-${Date.now()}-en`);
+
+  // Placeholder texts for different languages
+  const placeholders = {
+    en: "Try saying: Hello, what's the weather in Chennai?",
+    ta: "உதாரணம்: வணக்கம், சென்னையில் வானிலை எப்படி இருக்கிறது?"
+  };
 
   // Handle language change
   const handleLanguageChange = (language) => {
@@ -72,8 +79,12 @@ const VoiceAssistant = () => {
 
   // Process the recorded audio
   const processAudio = async (audioBlob) => {
+    const startTime = performance.now();
+    console.log('🚀 Starting audio processing...');
+    
     try {
       // Step 1: Speech-to-Text
+      const sttStartTime = performance.now();
       setStatus('Converting speech to text...');
       const formData = new FormData();
       formData.append('file', audioBlob, 'recording.wav');
@@ -90,8 +101,14 @@ const VoiceAssistant = () => {
       const sttData = await sttResponse.json();
       const transcribedText = sttData.text;
       setTranscription(transcribedText);
+      
+      const sttEndTime = performance.now();
+      const sttDuration = ((sttEndTime - sttStartTime) / 1000).toFixed(2);
+      console.log(`✅ STT completed in ${sttDuration}s`);
+      console.log(`📝 Transcribed text: "${transcribedText}"`);
 
       // Step 2: Send to n8n workflow
+      const workflowStartTime = performance.now();
       setStatus('Getting response from AI...');
       const workflowResponse = await fetch('http://localhost:5678/webhook/weather-chat', {
         method: 'POST',
@@ -111,8 +128,14 @@ const VoiceAssistant = () => {
 
       const workflowData = await workflowResponse.json();
       const aiResponse = workflowData.output;
+      
+      const workflowEndTime = performance.now();
+      const workflowDuration = ((workflowEndTime - workflowStartTime) / 1000).toFixed(2);
+      console.log(`✅ AI workflow completed in ${workflowDuration}s`);
+      console.log(`💬 AI response: "${aiResponse}"`);
 
       // Step 3: Text-to-Speech
+      const ttsStartTime = performance.now();
       setStatus('Converting response to speech...');
       const ttsUrl = `http://localhost:8000/speak?text=${encodeURIComponent(aiResponse)}&language=${selectedLanguage}`;
       
@@ -127,8 +150,15 @@ const VoiceAssistant = () => {
       const speechBlob = await ttsResponse.blob();
       const audioUrl = URL.createObjectURL(speechBlob);
       
+      const ttsEndTime = performance.now();
+      const ttsDuration = ((ttsEndTime - ttsStartTime) / 1000).toFixed(2);
+      console.log(`✅ TTS completed in ${ttsDuration}s`);
+      
       // Show response only when TTS is ready
       setResponse(aiResponse);
+      
+      // Store audio URL for replay
+      setCurrentAudioUrl(audioUrl);
       
       // Add to conversation history
       setConversationHistory(prev => [...prev, {
@@ -136,6 +166,7 @@ const VoiceAssistant = () => {
         userMessage: transcribedText,
         assistantMessage: aiResponse,
         timestamp: new Date().toLocaleTimeString(),
+        audioUrl: audioUrl,
       }]);
       
       // Play the audio
@@ -149,8 +180,17 @@ const VoiceAssistant = () => {
           setIsProcessing(false);
         };
       }
+      
+      const endTime = performance.now();
+      const totalDuration = ((endTime - startTime) / 1000).toFixed(2);
+      console.log(`⏱️  TOTAL TIME: ${totalDuration}s`);
+      console.log(`📊 Breakdown: STT=${sttDuration}s | AI=${workflowDuration}s | TTS=${ttsDuration}s`);
+      console.log('─'.repeat(60));
+      
     } catch (error) {
-      console.error('Error processing audio:', error);
+      const endTime = performance.now();
+      const totalDuration = ((endTime - startTime) / 1000).toFixed(2);
+      console.error(`❌ Error after ${totalDuration}s:`, error);
       setStatus(`Error: ${error.message}`);
       setIsProcessing(false);
     }
@@ -165,11 +205,20 @@ const VoiceAssistant = () => {
     }
   };
 
+  // Replay audio
+  const handleReplay = () => {
+    if (currentAudioUrl && audioPlayerRef.current) {
+      audioPlayerRef.current.src = currentAudioUrl;
+      audioPlayerRef.current.play();
+    }
+  };
+
   return (
     <div className="voice-assistant">
+      <div className="sun"></div>
       <div className={`main-layout ${conversationHistory.length > 0 ? 'has-history' : ''}`}>
         <div className="container">
-          <h1 className="title">Voice Assistant</h1>
+          <h1 className="title">Weather Assistant</h1>
           
           <div className="status-bar">
             <div className={`status-indicator ${isRecording ? 'recording' : isProcessing ? 'processing' : 'ready'}`}>
@@ -227,6 +276,12 @@ const VoiceAssistant = () => {
             </p>
           </div>
 
+          {!transcription && !response && (
+            <div className="placeholder-text">
+              {placeholders[selectedLanguage]}
+            </div>
+          )}
+
           {transcription && (
             <div className="text-box transcription-box">
               <h3>You said:</h3>
@@ -236,7 +291,32 @@ const VoiceAssistant = () => {
 
           {response && (
             <div className="text-box response-box">
-              <h3>Assistant:</h3>
+              <div className="response-header">
+                <h3>Assistant:</h3>
+                {currentAudioUrl && (
+                  <button 
+                    className="replay-button" 
+                    onClick={handleReplay}
+                    aria-label="Replay response"
+                    title="Replay response"
+                  >
+                    <svg 
+                      width="20" 
+                      height="20" 
+                      viewBox="0 0 24 24" 
+                      fill="none" 
+                      stroke="currentColor" 
+                      strokeWidth="2" 
+                      strokeLinecap="round" 
+                      strokeLinejoin="round"
+                    >
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    </svg>
+                  </button>
+                )}
+              </div>
               <p>{response}</p>
             </div>
           )}
